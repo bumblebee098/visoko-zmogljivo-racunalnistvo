@@ -12,18 +12,23 @@ The structure of the project is as follows:
 project/
 │
 ├── graphs/
-│   ├── execution_time_vs_processes.png
-│   ├── speedup_vs_processes.png
-│   └── karp_flatt_vs_processes.png
+│   ├── execution_time_vs_processes{_blas, _numba}.png
+│   ├── speedup_vs_processes{_blas, _numba}.png
+│   └── karp_flatt_vs_processes{_blas, _numba}.png
 │
 ├── results/
 │   ├── results.txt
-│   ├── processed_results.csv
-│   └── processed_results.txt
+│   ├── results_blas.txt
+│   ├── results_numba.txt
+│   ├── processed_results.{txt,csv}
+│   ├── processed_results_blas.{txt,csv}
+│   └── processed_results_numba.{txt,csv}
 │
 ├── scripts/
 │   ├── benchmark.py
 │   ├── matrix_multiplication.c
+│   ├── matrix_multiplication_blas.c
+│   ├── matrix_multiplication_numba.c
 │   ├── results_parser.py
 │   └── plot_results.py
 │
@@ -95,7 +100,7 @@ For every configuration we calculated:
 - speedup
 - Karp-Flatt metric
 
-Benchmarks were runwithout any compiler flags.
+Benchmarks were run without any compiler flags.
 
 The benchmarks were run on the following operating system and hardware:
 
@@ -161,13 +166,13 @@ In the implementation `matrix_multiplication.c` we use `MPI_Scatter`, `MPI_Bcast
 
 Another notable factor is memory access behaviours. The implemented matrix multiplication algorithm uses a standard triple nested loop, which is not cache optimized. Matrix B is accessed column wise, which increases memory bandwidth. This becomes significantly more noticeable for larger matrices, such as N = 2048.
 
-As can be seen in `results.txt`, the measurements for N = 2048 also exhibited noticeable larger standar deviation compared to smaller matrices. This indicates unstable runtime behaviours, which is likely caused by cache misses, OS scheduling effects, or memory bandwidth saturation during long-running executions.
+As can be seen in `results.txt`, the measurements for N = 2048 also exhibited noticeable larger standard deviation compared to smaller matrices. This indicates unstable runtime behaviours, which is likely caused by cache misses, OS scheduling effects, or memory bandwidth saturation during long-running executions.
 
 ### 5.3. Speedup Analysis
 
 The second graph shows the measured speedup for different matrix sizes and process counts, as well as the ideal linear speedup.
 
-![img1](graphs/speedup_vs_processes.png)
+![img2](graphs/speedup_vs_processes.png)
 
 The results demonstrate that the implementation achieves a substantial speedup as the number of processes increases. We see that:
 
@@ -185,7 +190,7 @@ The graph also shows that increasing the process count (for example from 8 to 16
 
 The third graph shows the Karp-Flatt metric for different matrix sizes and process counts.
 
-![img1](graphs/karp_flatt_vs_processes.png)
+![img3](graphs/karp_flatt_vs_processes.png)
 
 The Karp-Flatt metric estimates the serial fraction and communication overhead of a parallel program. Lower values indicate better parallel scalability and smaller overhead, while larger values indicate increasing communication or sequential bottlenecks.
 
@@ -206,3 +211,128 @@ This project implemented parallel matrix multiplication using MPI and one-dimens
 The implementation demonstrated significant performance improvements compared to sequential execution. Increasing the number of processes reduced execution time and improved overall speedup.
 
 We showed that scalability was limited by communication overhead, synchronization, and memory subsystem limitations. And the Karp-Flatt metric confirmed the existence of non-parallel overhead that increased for larger problem sizes and higher process counts.
+
+## 7. Appendix: Comparison Between Numba and BLAS Implementations
+
+In addition to the original MPI implementation in C, two optimized versions of the matrix multiplication algorithm were evaluated:
+
+- MPI + numba implementation
+- MPI + BLAS implementation using OpenBLAS
+
+Both optimized versions retained the same MPI row-wise decomposition, `MPI_Scatter`, `MPI_Bcast`, and `MPI_gather`.
+
+### 7.1 Execution Time Comparison
+
+![img4](graphs/execution_time_vs_processes_numba.png)
+
+![img5](graphs/execution_time_vs_processes_blas.png)
+
+The BLAS implementation achieved significantly lower execution times compared to the Numba implementation for all tested matrix sizes and process counts. The difference becomes even more visible for larger matrices.
+
+For matrix size N = 4096 and 8 processes:
+
+- Numba required approximately 6.91 s,
+- BLAS required only 0.44 s.
+
+This shows that BLAS provides dramatically more efficient matrix multiplication kernels.
+
+### 7.2 Speedup Comparison
+
+![img6](graphs/speedup_vs_processes_numba.png)
+
+![img7](graphs/speedup_vs_processes_blas.png)
+
+The BLAS implementation also achieved substantially better scalability. The Numba implementation showed relatively poor scalability for smaller matrices. For example, matrices of size `N = 512` achieved only 1.06 times speedup using 8 processes. This indicates that MPI communication overhead dominates the execution time because the local computation becomes too small compared to synchronization and data transfer costs.
+
+The BLAS implementation achieved much higher speedups because the local matrix multiplication became significantly faster and optimized kernels utilized CPU caches and vector instructions more effectively.
+
+### 7.3 Karp-Flatt Metric Comparison
+
+![img8](graphs/karp_flatt_vs_processes_numba.png)
+
+![img9](graphs/karp_flatt_vs_processes_blas.png)
+
+| Implementation | Typical Karp-Flatt Range |
+| -------------- | ------------------------ |
+| Numba          | 0.30 – 0.93              |
+| BLAS           | 0.03 – 0.43              |
+
+The Numba implementation exhibited very large Karp-Flatt values for smaller matrices. The total execution time was high because of communication overhead, synchronization costs, Python runtime overhead, and limited optimization efficiency.
+
+On the other hand, BLAS implementation maintained significantly lower Karp-Flatt values, especially for large matrices. For a matrix of size `N = 4096` this was approximately `0.03 - 0.09` seconds. This would indicate that the parallel fraction of the program is much larger, communication overhead is relatively smaller compared to computation, and scalability is substantially improved.
+
+### 7.4. Table Comparisons
+
+| Table 1: Execution Time Comparison (seconds)
+
+| Matrix Size | Processes | Numba Time (s) | BLAS Time (s) | BLAS faster by |
+| ----------- | --------: | -------------: | ------------: | -------------: |
+| 512         |         1 |         0.3088 |        0.0078 |          39.4× |
+| 512         |         2 |         0.2963 |        0.0055 |          54.1× |
+| 512         |         4 |         0.2903 |        0.0045 |          64.3× |
+| 512         |         8 |         0.2909 |        0.0036 |          81.1× |
+| 1024        |         1 |         0.5365 |        0.0487 |          11.0× |
+| 1024        |         2 |         0.4185 |        0.0286 |          14.6× |
+| 1024        |         4 |         0.3604 |        0.0203 |          17.8× |
+| 1024        |         8 |         0.3506 |        0.0143 |          24.5× |
+| 2048        |         1 |         2.5980 |        0.3644 |           7.1× |
+| 2048        |         2 |         1.7800 |        0.1967 |           9.1× |
+| 2048        |         4 |         1.2502 |        0.1165 |          10.7× |
+| 2048        |         8 |         1.0630 |        0.0695 |          15.3× |
+| 4096        |         1 |        25.9352 |        2.8475 |           9.1× |
+| 4096        |         2 |        13.8100 |        1.4714 |           9.4× |
+| 4096        |         4 |         8.9743 |        0.8055 |          11.1× |
+| 4096        |         8 |         6.9081 |        0.4381 |          15.8× |
+
+
+| Speedup Comparison
+
+| Matrix Size | Processes | Numba Speedup | BLAS Speedup |
+| ----------- | --------: | ------------: | -----------: |
+| 512         |         1 |        1.0000 |       1.0000 |
+| 512         |         2 |        1.0421 |       1.4316 |
+| 512         |         4 |        1.0637 |       1.7370 |
+| 512         |         8 |        1.0614 |       2.1860 |
+| 1024        |         1 |        1.0000 |       1.0000 |
+| 1024        |         2 |        1.2820 |       1.7013 |
+| 1024        |         4 |        1.4888 |       2.4024 |
+| 1024        |         8 |        1.5302 |       3.3989 |
+| 2048        |         1 |        1.0000 |       1.0000 |
+| 2048        |         2 |        1.4595 |       1.8525 |
+| 2048        |         4 |        2.0780 |       3.1286 |
+| 2048        |         8 |        2.4439 |       5.2430 |
+| 4096        |         1 |        1.0000 |       1.0000 |
+| 4096        |         2 |        1.8780 |       1.9352 |
+| 4096        |         4 |        2.8899 |       3.5351 |
+| 4096        |         8 |        3.7543 |       6.4997 |
+
+
+| Karp-Flatt Metric Comparison
+
+| Matrix Size | Processes | Numba Karp-Flatt | BLAS Karp-Flatt |
+| ----------- | --------: | ---------------: | --------------: |
+| 512         |         1 |         0.000000 |        0.000000 |
+| 512         |         2 |         0.919205 |        0.397048 |
+| 512         |         4 |         0.920109 |        0.434286 |
+| 512         |         8 |         0.933927 |        0.379956 |
+| 1024        |         1 |         0.000000 |        0.000000 |
+| 1024        |         2 |         0.560120 |        0.175586 |
+| 1024        |         4 |         0.562251 |        0.221663 |
+| 1024        |         8 |         0.603996 |        0.193385 |
+| 2048        |         1 |         0.000000 |        0.000000 |
+| 2048        |         2 |         0.370310 |        0.079605 |
+| 2048        |         4 |         0.308316 |        0.092841 |
+| 2048        |         8 |         0.324773 |        0.075120 |
+| 4096        |         1 |         0.000000 |        0.000000 |
+| 4096        |         2 |         0.064961 |        0.033477 |
+| 4096        |         4 |         0.128040 |        0.043838 |
+| 4096        |         8 |         0.161554 |        0.032975 |
+
+
+### 7.5 Overall Comparison
+
+The BLAS implementation consistently outperformed the Numba implementation in execution time, scalability, speedup, and Karp-Flatt efficiency.
+
+This is an expected result because BLAS libraries are specifically designed for high.performance linear algebra and they also represent the standard approach used in HPC applications.
+
+The Numba implementation still demonstrated useful acceleration compared to naive Python execution, but it is less suitable for achieving maximum performance in distributed matrix multiplication workloads.
